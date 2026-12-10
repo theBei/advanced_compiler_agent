@@ -1,0 +1,15 @@
+{
+  "date": "2026-12-10",
+  "owner": "liqianrui",
+  "operator": "MoEGroupedGemmFP8FwdOp",
+  "user_requested_scope": "migrate, commit, push; no PR",
+  "numerical_validation": "not_run_at_user_request",
+  "gpu_comparison": "official TileOPs H200 nightly performance reference only; no new same-input GPU run",
+  "intermediate_directory": "/home/db/moe-grouped-gemm-fp8-team-20261209/newrepo-20261210",
+  "authorized_physical_cards": [
+    0,
+    1,
+    2,
+    3
+  ]
+}
