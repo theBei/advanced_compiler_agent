@@ -1,0 +1,21 @@
+{
+  "manifest_schema": "passed",
+  "generated_overview": "passed",
+  "production_ruff": "passed",
+  "production_ruff_format": "passed",
+  "applicable_local_lints": "passed",
+  "op_naming": "passed",
+  "delivery_python_ast_and_shell_syntax": "passed",
+  "source_snapshot_byte_identity": "passed",
+  "full_precommit": {
+    "status": "incomplete",
+    "exit_codes": [
+      124,
+      124
+    ],
+    "phase": "dependency environment installation"
+  },
+  "npu_correctness": "blocked by external device activity; 18 observed rows; no accepted complete run",
+  "formal_performance": "blocked: no verified site clock policy",
+  "gpu_cross_precision": "not_run_per_user_instruction"
+}

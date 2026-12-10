@@ -1,0 +1,18 @@
+{
+  "status": "blocked",
+  "pass": false,
+  "cases": 0,
+  "observed_manifest_case_passes": 18,
+  "accepted_run": false,
+  "manifest_c101_observed": 18,
+  "manifest_baseline_observed": 18,
+  "boundary_and_strided_c101": 0,
+  "reference": "New repository MLADecodeWorkload FP32 reference and existing Exact policy",
+  "gpu_npu_comparison": "not run per user instruction",
+  "kernel_commit": "b96604c94d9bbd6d430b1b97132d44fe65944009",
+  "runs": [
+    "/home/db/mla_decode_newrepo_20261210/runs/verify-manifest-r2",
+    "/home/db/mla_decode_newrepo_20261210/runs/complete-verify-r2"
+  ],
+  "max_abs_err_manifest_c101": 0.0009765625
+}

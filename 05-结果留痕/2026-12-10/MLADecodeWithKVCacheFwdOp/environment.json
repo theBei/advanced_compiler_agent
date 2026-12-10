@@ -1,0 +1,97 @@
+{
+  "tilelang": "0.1.15",
+  "torch": "2.13.0+cpu",
+  "torch_npu": "2.13.0.rc1",
+  "cann_components": {
+    "CANN": "9.2.0",
+    "RUNTIME": "9.2.0",
+    "COMPILER": "9.2.0",
+    "DRIVER": "26.2.rc1",
+    "TOOLKIT": "9.2.0",
+    "OPP": ""
+  },
+  "python": "3.12.15 (main, Nov  2 2026, 09:47:44) [GCC 13.3.0]",
+  "device": "Ascend950PR_9579",
+  "reservation": {
+    "pid": 2327621,
+    "start_ticks": 19835844,
+    "uid": 0,
+    "boot_id": "f59cfbc7-4db7-4300-ab69-710cc544fe4b",
+    "owner": "liqianrui/mla-newrepo-verify",
+    "device": 1,
+    "command": "python",
+    "phase": "running",
+    "allow_shared": false,
+    "requested_at": "2026-12-10T09:45:31.840893+00:00",
+    "acquired_at": "2026-12-10T09:45:31.840920+00:00",
+    "updated_at": "2026-12-10T09:45:36.663657+00:00",
+    "initial_sample": {
+      "time": "2026-12-10T09:45:36.236494+00:00",
+      "device": 1,
+      "errors": [],
+      "utilization": {
+        "aicore": {
+          "rc": 0,
+          "value": 0
+        },
+        "hbm_bw": {
+          "rc": 0,
+          "value": 0
+        },
+        "vector": {
+          "rc": 0,
+          "value": 0
+        },
+        "npu": {
+          "rc": 0,
+          "value": 0
+        },
+        "cube": {
+          "rc": 0,
+          "value": 0
+        }
+      },
+      "pid_query_rc": 0,
+      "pids": [],
+      "health": {
+        "rc": 0,
+        "value": 0
+      },
+      "memory": {
+        "rc": 0,
+        "total_mib": 131072.0,
+        "used_mib": 5268.73828125
+      },
+      "core_frequency": [
+        {
+          "rc": 0,
+          "mhz": 100
+        },
+        {
+          "rc": 0,
+          "mhz": 100
+        }
+      ],
+      "power": {
+        "rc": 0,
+        "watts": 231.1
+      },
+      "fd_candidates": [],
+      "unreadable_proc_pids": [],
+      "state": "idle",
+      "reasons": [
+        "no driver processes or Ascend FD candidates in this sample"
+      ]
+    },
+    "child": {
+      "pid": 2328545,
+      "start_ticks": 19836334,
+      "uid": 0
+    }
+  },
+  "ops": [
+    "MLADecodeWithKVCacheFwdOp"
+  ],
+  "verify_only": true,
+  "clock_policy": null
+}
