@@ -4,10 +4,11 @@ category: other
 source_commit: 34d165d82822d370f329b82c41bd3d33e7bf10cb
 kernel_commit: a1dc874480507f2247e3db2012c5feb5a646ac8b
 correctness:
-  pass: false
-  cases: 0
-  status: not_run_at_user_request
-  detail: 本次按负责人要求不重跑正确性；旧 C12 历史记录单列
+  pass: true
+  cases: 32
+  status: passed
+  detail: 新仓公开 Op 对照仓库 PyTorch CPU FP32 reference；14 正式用例及 18 边界/接口检查通过
+  evidence: evidence/correctness-result.json
 precision:
   pass: false
   metric: rel_err
@@ -23,5 +24,5 @@ perf:
   aggregation: lowest per-case MFU; each latency is the median of 15 samples
   mbu_basis: new migrated C12; median of 3 qualified HBM windows
 verdict: failed
-reason: 有效 token 稀疏及分组缩放限制 MFU，未达 90%；正确性和精度按要求本次未重跑
+reason: 正确性验证通过；有效 token 稀疏及分组缩放限制 MFU，未达 90%；GPU–NPU 精度对照按要求未执行
 report: 验收报告.md

@@ -6,7 +6,7 @@
 
 - 新仓沿用 `MoEGroupedGemmFP8FwdOp` 命名；旧仓名称为 `MoEGroupedGEMMFP8FwdOp`。
 - 新仓 main 原来没有此算子的 NPU FP8 baseline。下文 baseline 是从旧仓导入的初始 NPU 实现；H200 是独立的官方 GPU 性能参考。
-- 本次按负责人要求不重新运行正确性、精度及同输入 GPU–NPU 对照。清单中的 false 表示未取得本次通过证据，状态字段明确为 not_run_at_user_request，不表示发现数值错误。
+- 已补跑新仓算子自身正确性：32/32 项通过，包含 14 个正式用例和 18 项边界/接口检查。参考结果由仓库现有 PyTorch CPU FP32 实现计算。GPU–NPU 精度对照按要求不执行，precision 状态仍为 not_run_at_user_request。
 - 14 个正式用例的迁移内核 IR 与旧 C12 结构一致。数值验证与 IR 一致性分开记录。
 - MFU 未达到 90%，因此保留 `verdict: failed`；结构检查 PASS 仅代表交付材料齐全。
 
@@ -19,6 +19,37 @@
 - 环境：TileLang 0.1.15，torch 2.13.0+cpu，torch-npu 2.13.0rc1；CANN 9.2 编译器与 CANN 9.1 运行时。完整路径和版本见 evidence/timing-environment.json。
 - 0 号卡首次计时没有输出 ffts_profile 设备记录，该次失败已留痕且未纳入统计。后续使用健康 1 号卡，遵守该物理卡的预约锁；没有修改公共 guard、时钟或计时器代码。
 - 使用平台默认时钟；保留频率读数、健康和进程快照。采样允许共享环境，不声明满足独占锁频协议。
+
+## 新仓正确性补验（2026-12-10）
+
+使用健康物理卡 3，通过新仓公开 Op 执行当前 C12。32/32 项通过：14 个正式 workload、7 个行数/短 K/空输出边界、5 个重叠输出拒绝检查、5 个相邻缓冲区检查，以及 1 个 FP8 dtype 拒绝检查。生产内核与已测性能版本的 SHA256 相同，本次没有修改内核。
+
+参考程序采用仓库 MoEGroupedGemmFP8Workload.ref_program，在 CPU 上逐专家反量化并执行 FP32 GEMM，按原语义输出 BF16。逐专家执行只限制 CPU 内存占用，不修改参考公式。有效行按 clamp(metadata, 0, max_m) 选取，使用原有 workload.verification 检查全部有效元素。
+
+容差保持为 rtol=0.02、atol=0.02×sqrt(max(1,K/1024))；最大归一误差为 max(|got-ref|/(atol+rtol×|ref|))，不超过 1 才通过。没有放宽阈值。
+
+| 正式用例 | 最大绝对误差 | 最大归一误差 | 结果 |
+|---|---:|---:|---|
+| ds-v3-e8-up-masked | 0.062500 | 0.291831 | 通过 |
+| ds-v3-e8-down-masked | 0.031250 | 0.283680 | 通过 |
+| ds-v3-dec-b64-up | 0.062500 | 0.238855 | 通过 |
+| ds-v3-dec-b64-down | 0.031250 | 0.249682 | 通过 |
+| ds-v3-dec-b256-up | 0.062500 | 0.283556 | 通过 |
+| ds-v3-dec-b256-down | 0.031250 | 0.268449 | 通过 |
+| qwen3-235b-dec-b64-up | 0.031250 | 0.242718 | 通过 |
+| qwen3-235b-dec-b64-down | 0.031250 | 0.226877 | 通过 |
+| qwen3-235b-dec-b256-up | 0.062500 | 0.295858 | 通过 |
+| qwen3-235b-dec-b256-down | 0.031250 | 0.239942 | 通过 |
+| kimi-k2-dec-b64-up | 0.062500 | 0.222555 | 通过 |
+| kimi-k2-dec-b64-down | 0.062500 | 0.279912 | 通过 |
+| kimi-k2-dec-b256-up | 0.062500 | 0.277266 | 通过 |
+| kimi-k2-dec-b256-down | 0.031250 | 0.285299 | 通过 |
+
+边界覆盖 max_m=0/64/65/100/128/129/1152、K=128/256/512，以及零/负/超过容量的专家计数；检查 out 返回、尾部保护区与相邻输入不被写坏。逐项结果、种子和环境见 evidence/correctness-result.json，复现入口为 tests/run.sh。
+
+首轮有 5 项在测试输入构造时遇到运行时不支持的 FP8 DLPack 导入或 dtype 转换，尚未进入算子调用。测试改用 uint8 DLPack 桥接和 dtype 字节视图后，重新完成全套 32 项检查；内核和误差阈值均未修改。尝试记录见 evidence/correctness-attempts.json。
+
+历史 timing/HBM 环境记录中的 numerical_validation=not_run_at_user_request 保留其采集当时状态；本节与 correctness-result.json 是后续补验结果。GPU–NPU 精度对照仍未执行，整体性能判定仍为 failed。
 
 ## 测量口径
 
@@ -104,6 +135,7 @@ C12 保留 decode M=16/32、有效行 A 加载、满足 UB 限制时 N=256，以
 # 健康物理卡 1，使用站点预约；输出必须放在框架外
 MOE_FP8_DEVICE=1 bash 03-算子交付/MoEGroupedGemmFP8FwdOp/perf/run.sh /home/db/moe-fp8-replay/perf-01
 bash 03-算子交付/MoEGroupedGemmFP8FwdOp/perf/hbm.sh /home/db/moe-fp8-replay/hbm-01
+MOE_FP8_DEVICE=3 bash 03-算子交付/MoEGroupedGemmFP8FwdOp/tests/run.sh /home/db/moe-fp8-replay/correctness-01
 python 04-一键验收/check_manifest.py MoEGroupedGemmFP8FwdOp
 python 04-一键验收/generate_report.py
 git diff --check

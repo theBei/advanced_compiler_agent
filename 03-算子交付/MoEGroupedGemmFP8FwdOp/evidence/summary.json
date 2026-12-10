@@ -8,7 +8,7 @@
   "mfu_target": 0.9,
   "compute_peak_FLOP_s": 756940800000000.0,
   "HBM_reference_B_s": 1600000000000.0,
-  "numerical_validation": "not_run_at_user_request",
+  "numerical_validation": "passed",
   "verdict": "failed",
   "timing": "15 independent cold-cache device-busy samples; per-case median; platform clocks; site guard",
   "mbu": "median of first 3 qualified whole-device HBM windows; separate warm graph replay protocol",
