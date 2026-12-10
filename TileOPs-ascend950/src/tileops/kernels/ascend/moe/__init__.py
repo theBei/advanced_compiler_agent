@@ -13,9 +13,11 @@ from tileops.kernels.ascend.moe.pre_permute import AscendMoEPrePermuteKernel
 
 try:  # tilelang is unavailable in CPU-only environments
     from tileops.kernels.ascend.moe.grouped_gemm import AscendMoEGroupedGemmKernel
+    from tileops.kernels.ascend.moe.grouped_gemm_fp8 import AscendMoEGroupedGemmFP8Kernel
     from tileops.kernels.ascend.moe.post_permute import AscendMoEPostPermuteKernel
 except ImportError:  # pragma: no cover
     AscendMoEGroupedGemmKernel = None
+    AscendMoEGroupedGemmFP8Kernel = None
     AscendMoEPostPermuteKernel = None
 
 __all__ = [
@@ -25,6 +27,7 @@ __all__ = [
     "AscendIndexedExpertGateUpKernel",
     "AscendIndexedRouteStatsKernel",
     "AscendIndexedWeightedReduceKernel",
+    "AscendMoEGroupedGemmFP8Kernel",
     "AscendMoEGroupedGemmKernel",
     "AscendMoEPermuteAlignKernel",
     "AscendMoEPostPermuteKernel",
