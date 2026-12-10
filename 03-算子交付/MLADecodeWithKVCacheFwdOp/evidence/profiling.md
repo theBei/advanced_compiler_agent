@@ -8,6 +8,6 @@ perf/summary.csv 的 MBU 为最少有效读写字节除以耗时和假设峰值�
 
 本次迁移不新采 profiler 性能，因为缺少站点锁频配置。perf/run.sh 保留正式三轮采集入口；GPU 数据直接采用官方 H200 snapshot，未运行新 GPU 测试。
 
-现场独占验证使用共享 /run/lock/ascend-npu/device-1.lock。驱动宿主机 PID 通过 npu-smi 的 container PID 列映射，再核对进程组；未知或其他进程仍中断运行。早期中断轮次不作为通过证据。
+早期独占验证尝试使用共享 /run/lock/ascend-npu/device-1.lock。驱动宿主机 PID 通过 npu-smi 的 container PID 列映射，再核对进程组；未知或其他进程仍中断运行。早期中断轮次不作为通过证据。
 
-预约采用有截止时间的 flock 阻塞等待，保留健康、持续空闲和外部进程监测。
+补验在健康、空闲的物理 3 号卡上启动，持有共享 device-3.lock；只做 verify-only 数值校验。启动后的锁外并发会记录并继续校验，健康告警仍中止。正确性入口显式使用 --record-conflicts，性能入口保持严格的外部进程中止策略。本次补验的耗时不作为性能证据。

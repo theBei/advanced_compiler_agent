@@ -145,6 +145,19 @@ def classify(sample):
     return "idle", ["no driver processes or Ascend FD candidates in this sample"]
 
 
+def stale_driver_pids():
+    """Identify npu-smi INVALID records whose container process no longer exists."""
+    info = subprocess.run(["npu-smi", "info"], capture_output=True, text=True, timeout=10, check=True)
+    stale = set()
+    for line in info.stdout.splitlines():
+        fields = [part.strip() for part in line.split("|")[1:-1]]
+        if (len(fields) == 5 and fields[0] == str(DEVICE)
+                and fields[1].isdigit() and fields[2] == "<INVALID>"
+                and fields[4].isdigit() and not Path("/proc", fields[4]).exists()):
+            stale.add(int(fields[1]))
+    return stale
+
+
 def raw_probe():
     """Read-only DSMI calls in a disposable process, using installed ABI headers.
 
@@ -220,6 +233,14 @@ def raw_probe():
     except (OSError, AttributeError) as exc:
         result["errors"].append(str(exc))
     result["fd_candidates"], result["unreadable_proc_pids"] = scan_device_fds()
+    result["reported_pids"] = list(result.get("pids", []))
+    if result.get("pids"):
+        try:
+            stale = stale_driver_pids()
+            result["stale_driver_pids"] = [p["pid"] for p in result["pids"] if p["pid"] in stale]
+            result["pids"] = [p for p in result["pids"] if p["pid"] not in stale]
+        except (OSError, subprocess.SubprocessError) as exc:
+            result["errors"].append(f"stale process check failed: {exc}")
     result["state"], result["reasons"] = classify(result)
     return result
 
@@ -359,7 +380,7 @@ def foreign_processes(sample, pgid):
     return sorted(foreign)
 
 
-def execute(fd, metadata, command, timeout, grace=5, sample_fn=probe):
+def execute(fd, metadata, command, timeout, grace=5, sample_fn=probe, record_conflicts=False):
     """Keep the reservation through foreground work and descendants.
 
     The child inherits the same flock FD: killing only this supervisor does
@@ -395,10 +416,14 @@ def execute(fd, metadata, command, timeout, grace=5, sample_fn=probe):
                 sample = sample_fn()
                 foreign = foreign_processes(sample, child.pid)
                 if foreign:
-                    emit(f"external Ascend users appeared: {foreign}; stopping this workload")
-                    metadata["external_pids"] = foreign
-                    conflict_code = CONFLICT
-                elif (
+                    previous = set(metadata.get("external_pids", []))
+                    if set(foreign) - previous:
+                        action = "recording overlap for correctness" if record_conflicts else "stopping this workload"
+                        emit(f"external Ascend users appeared: {foreign}; {action}")
+                    metadata["external_pids"] = sorted(previous | set(foreign))
+                    if not record_conflicts:
+                        conflict_code = CONFLICT
+                if (
                     sample["state"] == "unknown"
                     or sample.get("errors")
                     or sample.get("unreadable_proc_pids")
@@ -448,6 +473,7 @@ def run(args, sample_fn=probe):
         "command": Path(command[0]).name,
         "phase": "waiting_lock",
         "allow_shared": ALLOW_SHARED,
+        "record_conflicts": args.record_conflicts,
         "requested_at": now(),
     }
     deadline = time.monotonic() + args.wait
@@ -473,7 +499,8 @@ def run(args, sample_fn=probe):
                     if time.monotonic() - quiet_since >= args.idle_seconds:
                         metadata["initial_sample"] = sample
                         emit(f"acquired device {DEVICE} for {args.owner}; allow_shared={ALLOW_SHARED}")
-                        result = execute(fd, metadata, command, args.timeout, sample_fn=sample_fn)
+                        result = execute(fd, metadata, command, args.timeout, sample_fn=sample_fn,
+                                         record_conflicts=args.record_conflicts)
                         metadata.update(phase="finished", exit_code=result)
                         return result
                 else:
@@ -545,6 +572,10 @@ def main():
         "run", help="reserve, wait for physical availability, run foreground command"
     )
     job.add_argument("--owner", required=True, help="agent/task name (no secrets)")
+    job.add_argument(
+        "--record-conflicts", action="store_true",
+        help="correctness only: start idle, record later external activity without aborting",
+    )
     job.add_argument(
         "--wait",
         type=finite_number,

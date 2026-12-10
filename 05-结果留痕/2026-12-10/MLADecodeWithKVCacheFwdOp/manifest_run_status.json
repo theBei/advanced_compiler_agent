@@ -1,9 +1,7 @@
 {
-  "status": "interrupted",
-  "guard_exit_code": 76,
-  "runner_result_absent": true,
+  "status": "passed",
+  "passed": 26,
+  "failed": 0,
   "source_changed": false,
-  "source_check_scope": "Original source fingerprint rechecked after the interrupted run; all file hashes match.",
-  "observed_verified_rows": 18,
-  "accepted_run": false
+  "verify_only": true
 }

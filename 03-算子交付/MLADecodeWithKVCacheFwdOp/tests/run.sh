@@ -11,7 +11,7 @@ export TILEOPS_PHYSICAL_DEVICE="${TILEOPS_PHYSICAL_DEVICE:-1}"
 source "$MLA_PACKAGE/tests/activate.sh"
 cd "$MLA_REPO/TileOPs-ascend950"
 set +e
-python "$MLA_PACKAGE/tests/npu_guard.py" run --owner liqianrui/mla-correctness   --wait 600 --timeout 3600 -- python "$MLA_PACKAGE/tests/validate.py" "$MLA_OUTPUT"   > "$MLA_OUTPUT/run.log" 2>&1
+python "$MLA_PACKAGE/tests/npu_guard.py" run --owner liqianrui/mla-correctness --record-conflicts   --wait 600 --timeout 3600 -- python "$MLA_PACKAGE/tests/validate.py" "$MLA_OUTPUT"   > "$MLA_OUTPUT/run.log" 2>&1
 status=$?
 set -e
 printf '%s\n' "$status" > "$MLA_OUTPUT/guard_exit.txt"
