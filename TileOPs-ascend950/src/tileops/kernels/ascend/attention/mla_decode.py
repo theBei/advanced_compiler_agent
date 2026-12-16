@@ -327,6 +327,8 @@ def _dense_partials(
     fuse_output=False,
     wide_keys=False,
     cube_cores=28,
+    write_into=False,
+    stream_kv=False,
 ):
     b = T.dynamic("batch")
     nk = T.dynamic("keys_or_pool")
@@ -397,8 +399,8 @@ def _dense_partials(
                 ):
                     with T.Stage(0):
                         start = it * 128
-                        T.copy(keys[batch, start : start + 128, group, :], kl)
-                        T.copy(kpe[batch, start : start + 128, group, :], rl)
+                        T.copy(keys[batch, start : start + 128, group, :], kl, l2_cache_ctrl="NOTALLOC_KEEP" if stream_kv else "NORMAL_FV")
+                        T.copy(kpe[batch, start : start + 128, group, :], rl, l2_cache_ctrl="NOTALLOC_KEEP" if stream_kv else "NORMAL_FV")
                     with T.Stage(1):
                         for j in T.Pipelined(4, num_stages=2):
                             c = j * 128
@@ -519,6 +521,8 @@ def _dense_partials(
                             stats[batch, query, group, tile, split, sub * 32 + rr, 0] = mx[rr]
                             stats[batch, query, group, tile, split, sub * 32 + rr, 1] = den[rr]
 
+    if write_into:
+        return tilelang.compile(main, target="ascend")
     return tilelang.compile(main, target="ascend", out_idx=-1 if fuse_output else [-2, -1])
 
 
@@ -606,7 +610,8 @@ def _qpack(q, rope, g):
 
 @functools.lru_cache(maxsize=64)
 def _dense_partials_direct(
-    sq, h, g, dim, rope, dtype, scale, ns, ps, fp8, causal, fuse_output=False, wide_keys=False
+    sq, h, g, dim, rope, dtype, scale, ns, ps, fp8, causal, fuse_output=False, wide_keys=False,
+    stream_kv=False,
 ):
     b = T.dynamic("batch")
     nk = T.dynamic("keys_or_pool")
@@ -676,8 +681,8 @@ def _dense_partials_direct(
             ):
                 with T.Stage(0):
                     start = it * 128
-                    T.copy(keys[batch, start : start + 128, group, :], kl)
-                    T.copy(kpe[batch, start : start + 128, group, :], rl)
+                    T.copy(keys[batch, start : start + 128, group, :], kl, l2_cache_ctrl="NOTALLOC_KEEP" if stream_kv else "NORMAL_FV")
+                    T.copy(kpe[batch, start : start + 128, group, :], rl, l2_cache_ctrl="NOTALLOC_KEEP" if stream_kv else "NORMAL_FV")
                 with T.Stage(1):
                     for j in T.Pipelined(4, num_stages=2):
                         c = j * 128
@@ -865,7 +870,7 @@ def _dense_finish_heads(sq, h, g, dim, dtype, ns, fp8, with_lse, vector_cores=56
 
 
 @functools.lru_cache(maxsize=48)
-def _dense_finish_tiled(h, g, dtype, ns, merge_heads=4, vector_cores=56):
+def _dense_finish_tiled(h, g, dtype, ns, merge_heads=4, vector_cores=56, write_into=False):
     b = T.dynamic("batch")
     hg = h // g
     ht = hg // 64
@@ -930,6 +935,8 @@ def _dense_finish_tiled(h, g, dtype, ns, merge_heads=4, vector_cores=56):
                 head = group * hg + tile * 64 + first
                 T.copy(result, out[batch, 0, head : head + merge_heads, :])
 
+    if write_into:
+        return tilelang.compile(main, target="ascend")
     return tilelang.compile(main, target="ascend", out_idx=-1)
 
 
@@ -968,10 +975,16 @@ class AscendMLADecodeKernel(Kernel, MLADecodeFwdInterface):
         if direct_query:
             tiles = sk // 128
             split_cap = 4 if h // g == 64 and 4 <= jobs < 16 else 8
+            if jobs == 1 and tiles >= 32:
+                # Cover short single-request decodes without empty KV partitions.
+                width = (tiles + 15) // 16
+                split_cap = (tiles + width - 1) // width
             ns = min(split_cap, max(1, (96 + jobs - 1) // jobs), tiles)
             if jobs >= self.cube_cores * 3 or (h // g == 64 and jobs >= self.cube_cores):
                 ns = 1
-            elif self.cube_cores // 2 <= jobs < self.cube_cores:
+            elif self.cube_cores // 2 <= jobs < self.cube_cores or (
+                4 <= jobs < self.cube_cores // 2 and tiles >= 128
+            ):
                 ns = min(
                     range(1, min(8, tiles) + 1),
                     key=lambda count: (
@@ -990,6 +1003,41 @@ class AscendMLADecodeKernel(Kernel, MLADecodeFwdInterface):
             k = F.pad(k, (0, (-d) % 64, 0, 0, 0, (-sk) % 64))
         if pe and (pe % 64 or sk % 64):
             k_pe = F.pad(k_pe, (0, (-pe) % 64, 0, 0, 0, (-sk) % 64))
+        tail = jobs % self.cube_cores
+        if (
+            direct_query
+            and g == 1
+            and h in (64, 128)
+            and self.cube_cores == 28
+            and self.cube_cores < jobs < self.cube_cores * 3
+            and (
+                (h == 64 and tail == 8)
+                or (h == 128 and (tail == 4 or (tail == 8 and self.dtype_str == "float16")))
+            )
+            and sk >= 4096
+        ):
+            # Only the last partial wave needs split-K and FP32 temporary storage.
+            cut = b - tail // (h // 64)
+            slots = self.cube_cores // tail
+            width = (tiles + slots - 1) // slots
+            parts = (tiles + width - 1) // width
+            result = q.new_empty((b, 1, h, d))
+            keys, rope = k.contiguous(), k_pe.contiguous()
+            common = (1, h, g, d, pe, self.dtype_str, (d + pe) ** -0.5)
+            full = _dense_partials(
+                *common, 1, 0, False, False, True, True,
+                cube_cores=self.cube_cores, write_into=True, stream_kv=h == 64,
+            )
+            full(packed[:cut], packed_pe[:cut], keys[:cut], rope[:cut], sk, result[:cut])
+            partial = _dense_partials_direct(
+                *common, parts, 0, False, False, False, True, stream_kv=h == 64
+            )
+            num, sums = partial(packed[cut:], packed_pe[cut:], keys[cut:], rope[cut:], sk)
+            merge = _dense_finish_tiled(
+                h, g, self.dtype_str, parts, 8, self.vector_cores, write_into=True
+            )
+            merge(num, sums, result[cut:])
+            return result[:, 0]
         persistent = direct_query and fuse_output and jobs >= self.cube_cores * 4 and sk <= 8192
         factory = (
             (_dense_partials if persistent else _dense_partials_direct)
